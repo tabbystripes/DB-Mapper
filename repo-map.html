@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>DB-Mapper · Repo history</title>
+<style>
+  :root {
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #edf3fb;
+    background: #080e19;
+    --border: #2a374b;
+    --muted: #a2b1c8;
+    --accent: #91ede1;
+    --add: #74efcd;
+    --change: #ffcd85;
+    --remove: #f9a2bb;
+    --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 1440px; margin: auto; padding: clamp(14px, 3vw, 42px); }
+  header { margin: 0 0 22px; }
+  .brand, .label { color: var(--accent); font: 700 11px/1.35 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(2.1rem, 4vw, 3.5rem); font-weight: 650; letter-spacing: -.05em; line-height: 1.05; overflow-wrap: anywhere; }
+  h2 { font-size: 1.3rem; line-height: 1.2; letter-spacing: -.022em; }
+  .heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 18px; margin-top: 5px; }
+  .ref { color: var(--muted); overflow-wrap: anywhere; }
+  .workspace { display: grid; grid-template-columns: minmax(0, 2.65fr) minmax(280px, 1fr); gap: 15px; align-items: start; }
+  .map-panel, aside { border: 1px solid var(--border); border-radius: 14px; background: #0d1523; }
+  .map-panel { overflow: hidden; }
+  .stage { position: relative; height: clamp(365px, 57vh, 620px); background: #080f1d; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  .scene-info { pointer-events: none; position: absolute; left: 16px; top: 14px; right: 16px; display: flex; justify-content: space-between; gap: 8px; font: 11px var(--mono); color: var(--muted); }
+  #map-count { color: var(--accent); }
+  .camera { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 5px; }
+  button, select, input { font: inherit; color: inherit; }
+  button, select, input[type="date"] { border: 1px solid #384960; background: #131f30; border-radius: 7px; min-height: 38px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { background: #213548; border-color: #6d9eaa; }
+  button:disabled { opacity: .42; cursor: default; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .camera button { min-width: 38px; padding: 4px 7px; }
+  .transport { padding: 13px 16px 15px; border-top: 1px solid var(--border); background: #101a2a; }
+  .transport .row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+  .jump { margin-left: auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; }
+  .jump label, .hint { color: var(--muted); font-size: .84rem; }
+  .present { background: #17373b; border-color: #3a7777; color: #bdfbf2; }
+  .rail { position: relative; margin: 8px 0 2px; }
+  .commit-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; align-items: end; height: 20px; overflow: hidden; margin: 0 7px; }
+  .commit-bars span { min-width: 0; background: #577495; border-radius: 2px 2px 0 0; }
+  .commit-bars span.current { background: #8ee9dc; }
+  .rail input { display: block; width: 100%; margin: -3px 0 0; height: 34px; accent-color: #8ee9dc; cursor: ew-resize; }
+  .range-labels { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font: 11px/1.3 var(--mono); }
+  #position { color: #dce8f5; text-align: center; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 13px; padding-top: 12px; }
+  .legend span { font-size: .81rem; }
+  .added { color: var(--add); }
+  .modified { color: var(--change); }
+  .removed { color: var(--remove); }
+  aside { min-width: 0; }
+  .inspector { padding: 16px; }
+  .commit-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px; margin: 5px 0 8px; }
+  .commit-meta code { color: #a4d5ed; font-family: var(--mono); }
+  #subject { overflow-wrap: anywhere; margin-bottom: 15px; }
+  .comparison { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 13px 0; }
+  .comparison .row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+  .comparison label { color: var(--muted); font-size: .88rem; }
+  #clear { white-space: nowrap; }
+  [hidden] { display: none !important; }
+  #baseline { margin-top: 6px; }
+  .files { margin-top: 13px; }
+  input[type="search"] { width: 100%; min-height: 42px; border: 1px solid #384960; border-radius: 8px; padding: 7px 10px; background: #0a1220; }
+  input::placeholder { color: #a2b1c8; }
+  .files-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; align-items: baseline; margin: 8px 0; }
+  .files-head label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  input[type="checkbox"] { accent-color: #8ee9dc; }
+  #file-list { list-style: none; margin: 0; padding: 0; max-height: 325px; overflow: auto; scrollbar-color: #475b74 #101b2a; }
+  .file { display: grid; grid-template-columns: 1.1em minmax(0, 1fr); gap: 6px; width: 100%; border: 1px solid transparent; background: transparent; text-align: left; padding: 5px 5px 5px 2px; line-height: 1.35; }
+  .file[aria-pressed="true"] { background: #21384a; border-color: #6391a7; }
+  .file-path { color: #d9e5f2; font: 11px/1.35 var(--mono); overflow-wrap: anywhere; align-self: center; }
+  .file-mark { align-self: center; text-align: center; }
+  #selection { background: #111e2e; padding: 8px 10px; margin-bottom: 10px; border-radius: 7px; color: #cbd9e9; }
+  #selected-path { display: block; overflow-wrap: anywhere; font: 12px/1.45 var(--mono); }
+  #selected-path { color: white; font-size: 13px; font-weight: 650; }
+  #connections { max-height: 220px; overflow: auto; }
+  #connections h3 { font: 600 12px var(--mono); margin: 12px 0 4px; }
+  .outgoing { color: #63e7ff; }
+  .incoming { color: #d5a1ff; }
+  #connections button { display: block; border: 0; background: transparent; width: 100%; text-align: left; padding: 4px 0; min-height: 32px; font: 12px var(--mono); overflow-wrap: anywhere; }
+  #connections button:hover { text-decoration: underline; }
+  #connections button:focus-visible { outline-offset: -2px; }
+  #summary { padding-top: 9px; }
+  #clear-file { margin-left: auto; }
+  .legend { align-items: center; }
+  .scene-info { flex-wrap: wrap; }
+  .file-history { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 7px; }
+  .file-history button { padding-inline: 8px; }
+  #error { margin-top: 20px; }
+  @media (max-width: 880px) { .workspace { grid-template-columns: 1fr; } }
+  @media (max-width: 520px) {
+    .stage { height: 350px; }
+    .camera { right: 7px; bottom: 7px; }
+    .transport { padding: 9px 9px 12px; }
+    .jump { margin-left: 0; }
+    .jump label { padding: 0 2px; }
+    button, select, input[type="date"] { min-height: 44px; }
+    .camera button { min-width: 44px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">DB-Mapper</div>
+    <div class="heading"><h1 id="repo-name">Repo history</h1><code class="ref" id="ref"></code></div>
+  </header>
+  <p id="error" hidden role="alert"></p>
+  <div class="workspace" id="workspace" hidden>
+    <section class="map-panel" aria-label="Repository map and timeline">
+      <div class="stage">
+        <canvas id="map" aria-hidden="true"></canvas>
+        <div class="scene-info" aria-hidden="true"><span id="map-count"></span><span>Drag to orbit</span></div>
+        <div class="camera" role="group" aria-label="Map camera">
+          <button id="rotate-left" aria-label="Orbit left">↶</button><button id="rotate-right" aria-label="Orbit right">↷</button>
+          <button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button>
+          <button id="reset" aria-label="Reset camera">Reset</button>
+        </div>
+      </div>
+      <div class="transport">
+        <div class="row">
+          <button id="previous" aria-label="Previous commit">←</button><button id="next" aria-label="Next commit">→</button>
+          <button class="present" id="present">Latest commit</button>
+          <div class="jump"><label for="date">Jump to date</label><input type="date" id="date"></div>
+        </div>
+        <div class="rail">
+          <div class="commit-bars" id="commit-bars" aria-hidden="true"></div>
+          <input id="scrubber" type="range" step="1" min="0" aria-label="Commit timeline">
+        </div>
+        <div class="range-labels"><span id="first-date"></span><span id="position"></span><span id="last-date"></span></div>
+        <div class="legend" aria-label="Change legend">
+          <span class="outgoing">↗ Imports</span><span class="incoming">↙ Imported by</span>
+          <span class="added">+ Added</span><span class="modified">◆ Modified</span><span class="removed">− Removed</span><span class="hint">• Unchanged</span>
+        </div>
+        <p class="hint" id="summary"></p>
+      </div>
+    </section>
+    <aside aria-label="Revision and files">
+      <div class="inspector">
+        <p class="label">Viewing commit</p>
+        <div class="commit-meta"><h2 id="commit-date"></h2><code id="commit-id"></code></div>
+        <p id="subject" aria-live="polite"></p>
+        <div class="comparison">
+          <label for="compare">Compare with</label>
+          <div class="row">
+            <select id="compare"><option value="previous">Previous commit</option><option value="latest">Latest commit</option><option value="pinned" hidden>Pinned commit</option></select>
+            <button id="pin">Pin this commit</button><button id="clear" hidden>Clear pin</button>
+          </div>
+          <p class="hint" id="baseline"></p>
+        </div>
+        <div class="files">
+          <div id="selection" hidden>
+            <strong id="selected-path" tabindex="-1"></strong><span id="selected-state" class="hint"></span>
+            <div id="connections"></div>
+            <div class="file-history">
+              <span class="hint">File changes</span><button id="previous-file" aria-label="Previous change to this path">←</button><button id="next-file" aria-label="Next change to this path">→</button>
+              <button id="clear-file">Clear</button>
+            </div>
+          </div>
+          <input type="search" id="search" aria-label="Find a file path" placeholder="Find a file path">
+          <div class="files-head hint"><span id="list-count"></span><label><input type="checkbox" id="changes-only"> Changes only</label></div>
+          <ul id="file-list" aria-label="Files"></ul>
+          <button id="more-files" hidden>Show more paths</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</main>
+<script id="history-data" type="application/json">null</script>
+<script src="repo-map.js"></script>
+</body>
+</html>
