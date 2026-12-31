@@ -1,0 +1,11 @@
+{
+  "name": "db-mapper",
+  "private": true,
+  "description": "Static language support for the portable Git map reader",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "typescript": "5.9.3"
+  }
+}

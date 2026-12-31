@@ -325,11 +325,13 @@
   function showConnections(id) {
     const container = get("connections");
     container.replaceChildren();
+    container.className = "";
     neighbors = new Map();
     if (id == null || !snapshots[current].has(id)) return;
+    const swift = paths[id].toLowerCase().endsWith(".swift");
     for (const [label, direction, list] of [
-      ["Imports", "outgoing", outbound.get(id)],
-      ["Imported by", "incoming", inbound.get(id)]
+      [swift ? "References" : "Imports", "outgoing", outbound.get(id)],
+      [swift ? "Referenced by" : "Imported by", "incoming", inbound.get(id)]
     ]) {
       if (!list) continue;
       const title = document.createElement("h3");
@@ -351,7 +353,8 @@
     container.scrollTop = 0;
     if (!neighbors.size) {
       container.className = "hint";
-      container.textContent = "No resolved local JavaScript links at this commit.";
+      container.textContent = commits[current].skipped.includes(id)
+        ? "Link analysis skipped for this file." : "No tracked links for this file at this commit.";
     }
   }
 
@@ -427,7 +430,7 @@
       inbound.get(target).push(source);
       outbound.get(source).push(target);
     }
-    get("summary").textContent = links.length + " local JavaScript links · Taller files have more importers." +
+    get("summary").textContent = links.length + " local links · Taller buildings have more incoming links." +
       (skipped.length ? " Analysis skipped for " + skipped.length + " files." : "");
     const baseline = snapshots[comparisonIndex] || (history.limited ? snapshot : emptyTree);
     transitionFrom = status;

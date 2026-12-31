@@ -31,6 +31,86 @@ class IndexTests(unittest.TestCase):
     def make(self, ref="HEAD"):
         return repo_index.make_history(self.repo, ref, "Example", bounded=True)
 
+    def files(self, **items):
+        for name, text in items.items():
+            file = self.repo / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text)
+
+    @staticmethod
+    def links(data, revision=-1):
+        paths = data["paths"]
+        return {(paths[a], paths[b]) for a, b in data["commits"][revision]["links"]}
+
+    @unittest.skipUnless(shutil.which("node") and (Path(__file__).parent / "node_modules/typescript").is_dir(),
+                         "Run npm ci to test TypeScript, CommonJS and Vue support")
+    def test_script_edges_are_static_scoped_and_revision_specific(self):
+        self.files(**{
+            "src/home.tsx": "import type { T } from './api.js'; export * from './widget'; const view = <div/>;",
+            "src/api.ts": "export interface T {}",
+            "src/widget/index.tsx": "export const i=1;",
+            "src/engine.cjs": "const a=require('./api.ts'); require(x); require('./' + x); throw Error('private');",
+            "src/local.js": "function f(require){ return require('./api.ts'); }",
+            "src/alias.ts": "import '@/api'; import('other'); /* import './api.ts'; */",
+            "src/example.vue": "<template>require('./api.ts')</template>\n<script setup lang='ts'>import './engine.cjs'</script>",
+            "src/a.ts": "export * from './same'",
+            "src/same.ts": "", "src/same.js": "",
+        })
+        self.commit("source")
+        self.files(**{"src/api.js": "export const api = true", "src/widget.ts": "export const button = 1"})
+        self.commit("add exact and unambiguous choices")
+        data = self.make()
+        shared = {("src/engine.cjs", "src/api.ts"), ("src/example.vue", "src/engine.cjs")}
+        self.assertEqual(self.links(data, 0), shared | {("src/home.tsx", "src/api.ts"),
+                                                       ("src/home.tsx", "src/widget/index.tsx")})
+        self.assertEqual(self.links(data), shared | {("src/home.tsx", "src/api.js"),
+                                                     ("src/home.tsx", "src/widget.ts")})
+        self.assertNotIn("private", json.dumps(data))
+
+    def test_python_and_native_references_use_syntax_and_never_follow_files(self):
+        self.files(**{
+            "pkg/core.py": "from . import config\nfrom shared.helpers import write\nraise SystemExit(9)\n",
+            "pkg/config.py": "# import ignored\ns = 'from shared import helpers'\n",
+            "shared/helpers.py": "", "ignored.py": "",
+            "pkg/broken.py": "if",
+            "engine/Game.cpp": '#include "Game.h"\n#include <system.h>\n/*\n#include "ignored.h"\n*/\n',
+            "engine/Game.h": '#include "../common.h"\n', "common.h": "", "system.h": "", "ignored.h": "",
+        })
+        (self.repo / "not-a-source.py").symlink_to("pkg/core.py")
+        self.commit("different languages")
+        data = self.make()
+        self.assertEqual(self.links(data), {("pkg/core.py", "pkg/config.py"), ("pkg/core.py", "shared/helpers.py"),
+                                           ("engine/Game.cpp", "engine/Game.h"), ("engine/Game.h", "common.h")})
+        self.assertEqual(data["commits"][0]["skipped"], [data["paths"].index("pkg/broken.py")])
+
+    @unittest.skipUnless(Path("/usr/bin/xcrun").exists(), "Swift type names need Xcode with SwiftParser")
+    def test_swift_references_are_unique_within_one_folder_and_commit(self):
+        self.files(**{
+            "App/Food.swift": "struct Food { struct Nested {} }; private struct Secret {}",
+            "App/Detail.swift": 'let apple = Food(); let label = "NotUsed()"; // NotUsed()\n',
+            "App/Names.swift": "struct NotUsed {}; var note: Secret?; let a = Nested()",
+            "Other/Also.swift": "struct Food {}; let a: NotUsed?",
+        })
+        self.commit("one definition")
+        self.files(**{"App/Collision.swift": "struct Food {}"})
+        self.commit("ambiguous")
+        data = self.make()
+        self.assertEqual(self.links(data, 0), {("App/Detail.swift", "App/Food.swift")})
+        self.assertEqual(self.links(data), set())
+        self.assertNotIn("NotUsed", json.dumps(data))
+
+    def test_expansion_preserves_whole_trees_and_requests_only_code_objects(self):
+        self.files(**{"game.uasset": "binary", "readme.md": "# notes", "code.py": "pass", "code-copy.py": "pass"})
+        (self.repo / "symlink.js").symlink_to("readme.md")
+        self.commit("city")
+        calls = []
+        with patch.object(repo_index, "MAX_PATHS", 3):
+            with self.assertRaisesRegex(ValueError, "exceeds"):
+                self.make()
+            data = repo_index.make_history(self.repo, "HEAD", "", bounded=True, expanded=True, prepare_sources=calls.append)
+        self.assertEqual(len(data["commits"][0]["entries"]), 5)
+        self.assertEqual(calls, [[self.git("rev-parse", "HEAD:code.py").encode()]])
+
     def test_first_parent_whole_snapshots_and_mode_changes(self):
         item = self.repo / "original"
         item.write_text("one")
