@@ -111,6 +111,18 @@ class IndexTests(unittest.TestCase):
         self.assertEqual(len(data["commits"][0]["entries"]), 5)
         self.assertEqual(calls, [[self.git("rev-parse", "HEAD:code.py").encode()]])
 
+    def test_source_batches_preserve_links_and_favor_project_code(self):
+        self.files(**{".repos/lib.py": "pass\n", "lib.py": "count = 1\n", "app.py": "import lib\n"})
+        self.commit("imports")
+        with patch.object(repo_index, "SOURCE_BATCH", 11), patch.object(repo_index, "MAX_SOURCES", 11), \
+                patch.object(repo_index, "EXPANDED_SOURCES", 21):
+            normal = self.make()
+            wide = repo_index.make_history(self.repo, "HEAD", "sample", bounded=True, expanded=True)
+        self.assertEqual(self.links(normal), set())
+        self.assertEqual(self.links(wide), {("app.py", "lib.py")})
+        self.assertEqual(wide["paths"], normal["paths"])
+        self.assertEqual(wide["commits"][-1]["skipped"], [wide["paths"].index(".repos/lib.py")])
+
     def test_first_parent_whole_snapshots_and_mode_changes(self):
         item = self.repo / "original"
         item.write_text("one")

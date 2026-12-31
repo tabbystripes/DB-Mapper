@@ -47,9 +47,11 @@ python3 -I -B repo_index.py /path/to/your/repo "$(git -C /path/to/your/repo rev-
 | Distinct paths across history | 12,000 | 60,000 |
 | File entries across commits | 90,000 | 240,000 |
 | Links across commits | 130,000 | 300,000 |
+| Source bytes per blob | 512 KiB | 1 MiB |
+| Total source bytes | 24 MiB | 112 MiB |
 | JSON size | 6 MiB | 12 MiB |
 
-Both modes keep whole snapshots from the newest backward. Source analysis accepts up to 12,000 distinct blobs, 512 KiB each and 24 MiB combined. Oversized projects prioritize application code before hidden and vendor directories. If the current tree cannot fit, the bounded reader exits unsuccessfully. The standalone HTML export retains the full locally available history.
+Both modes keep whole snapshots from the newest backward. Source analysis accepts up to 12,000 distinct blobs. On oversized projects the reader prioritizes application code before vendored trees. It parses at most two 12 MiB batches concurrently and resolves links across batches. The map retains files skipped during analysis. If the current tree cannot fit, the bounded reader exits unsuccessfully. The standalone HTML export retains the full locally available history.
 
 TNCC embeds this reader behind its authenticated **Repo Map** key. The host handles repository identity, temporary GitHub access, process timeouts and response limits. DB-Mapper can run independently.
 

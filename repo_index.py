@@ -26,6 +26,10 @@ EXPANDED_PATHS = 60000
 EXPANDED_ENTRIES = 240000
 EXPANDED_LINKS = 300000
 EXPANDED_JSON = 12 * 1024 * 1024
+EXPANDED_BLOB = 1024 * 1024
+EXPANDED_SOURCES = 112 * 1024 * 1024
+SOURCE_BATCH = 12 * 1024 * 1024
+VENDOR_ROOTS = (b".repos/", b".build/", b".venv/", b"vendor/", b"node_modules/")
 
 
 def git(repo, *arguments, limit=None, input_data=None):
@@ -105,10 +109,12 @@ def swift_names(texts):
         return {}
 
 
-def read_imports(repo, blobs, node, bounded, preferred):
+def read_imports(repo, blobs, node, bounded, preferred, expanded):
     """Read distinct eligible blobs once. Parse by extension even for identical bytes."""
     if not blobs:
         return {}
+    limit = EXPANDED_SOURCES if expanded else MAX_SOURCES
+    per_blob = EXPANDED_BLOB if expanded else MAX_BLOB
     batch = b"".join(oid + b"\n" for oid in blobs)
     headers = git(repo, "cat-file", "--batch-check", input_data=batch).splitlines()
     chosen = {}
@@ -119,20 +125,40 @@ def read_imports(repo, blobs, node, bounded, preferred):
         if len(fields) != 3 or fields[:2] != [oid, b"blob"]:
             continue
         size = int(fields[2])
-        if bounded and size > MAX_BLOB:
+        if bounded and size > per_blob:
             continue
         eligible.append((index >= preferred, size, oid))
     # When a monorepo is too big to parse, cover small modules throughout the
     # project instead of exhausting the budget in the first directory.
-    if bounded and sum(size for _, size, _ in eligible) > MAX_SOURCES:
+    if bounded and (sum(size for _, size, _ in eligible) > limit or len(eligible) > MAX_PATHS):
         eligible.sort()
     for _, size, oid in eligible:
-        if bounded and (total + size > MAX_SOURCES or len(chosen) >= MAX_PATHS):
+        if bounded and (total + size > limit or len(chosen) >= MAX_PATHS):
             continue
         chosen[oid] = size
         total += size
     if not chosen:
         return {}
+    if total <= SOURCE_BATCH:
+        return parse_batch(repo, blobs, node, chosen)
+
+    # Keep the Git stream, parser input and decoded source strings small. A
+    # reference can cross batches because we resolve paths after parsing.
+    from concurrent.futures import ThreadPoolExecutor
+    batches, group, used = [], {}, 0
+    for oid, size in chosen.items():
+        if group and used + size > SOURCE_BATCH:
+            batches.append(group)
+            group, used = {}, 0
+        group[oid] = size
+        used += size
+    batches.append(group)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = pool.map(lambda batch: parse_batch(repo, blobs, node, batch), batches)
+        return {key: value for result in results for key, value in result.items()}
+
+
+def parse_batch(repo, blobs, node, chosen):
     stream = io.BytesIO(git(repo, "cat-file", "--batch",
                             input_data=b"".join(oid + b"\n" for oid in chosen)))
     requests, scripts, swift = {}, {}, {}
@@ -303,7 +329,7 @@ def make_history(repo, ref, title, *, bounded=False, node=None, expanded=False, 
                     source_oid = metadata.split()[-1]
                     sources[path_id, version] = (source_oid, ext)
                     # Draw everything. Spend a bounded parser budget on project code before vendored trees.
-                    group = secondary if path.startswith((b".", b"vendor/", b"node_modules/")) else blobs
+                    group = secondary if path.startswith(VENDOR_ROOTS) else blobs
                     group.setdefault(source_oid, set()).add(ext)
             entries.append([path_id, version])
         total += len(entries)
@@ -320,7 +346,7 @@ def make_history(repo, ref, title, *, bounded=False, node=None, expanded=False, 
     if prepare_sources and blobs:
         # An embedding host can provide missing objects before the offline read.
         prepare_sources(list(blobs))
-    imports = read_imports(repo, blobs, node or shutil.which("node"), bounded, preferred)
+    imports = read_imports(repo, blobs, node or shutil.which("node"), bounded, preferred, expanded)
     link_imports(commits, names, sources, imports, bounded, expanded)
     commits.reverse()
     return {"schemaVersion": 1, "title": title, "ref": ref, "paths": names,
